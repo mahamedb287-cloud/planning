@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer">
+<title>Planning de la semaine</title><link rel="icon" href="logo.png">
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f7f6;color:#1d2b2a;font:16px/1.4 system-ui,"Segoe UI",sans-serif}
+main{max-width:620px;margin:auto;padding:14px 14px 40px}
+header{display:flex;align-items:center;gap:10px}h1{font-size:20px;margin:0;flex:1}
+button{font:inherit;color:inherit;background:#fff;border:1px solid #cfd9d7;border-radius:9px;min-height:44px;min-width:44px;padding:6px 14px}
+button:disabled{opacity:.35}button:focus-visible{outline:2px solid #0f766e;outline-offset:2px}
+#who{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0 4px}#who [aria-pressed=true]{background:#0f766e;border-color:#0f766e;color:#fff}
+#state{color:#5b6b69;font-size:14px;margin:8px 0}
+h2{font-size:16px;margin:18px 0 6px}.now h2{color:#0f766e}.none{color:#5b6b69;margin:0}
+.job{background:#fff;border:1px solid #dfe6e4;border-left:7px solid var(--c);border-radius:9px;padding:10px 12px;margin-bottom:8px;overflow-wrap:anywhere}
+.job p{margin:0}.t{color:#5b6b69}.n{font-weight:600;font-size:17px}a{color:#0f766e}
+form,#wait{background:#fff;border:1px solid #dfe6e4;border-radius:12px;padding:16px;margin-top:16px}form p,#wait p{margin:0 0 12px}
+input{display:block;width:100%;font:inherit;padding:11px;margin:4px 0 12px;border:1px solid #9fb0ad;border-radius:9px}form button{background:#0f766e;color:#fff;font-weight:600;width:100%}
+#num{font-size:44px;font-weight:700;letter-spacing:6px;text-align:center}[hidden]{display:none!important}
+.new{animation:new 1.6s}@keyframes new{from{background:#e7ff70}}@media(prefers-reduced-motion:reduce){.new{animation:none}}
+</style></head><body><main>
+<header><img src="logo.png" width="38" height="38" alt=""><h1 id="title">Planning</h1><button id="prev" aria-label="Semaine précédente" hidden>‹</button><button id="next" aria-label="Semaine suivante" hidden>›</button></header>
+<form id="ask" hidden><p>Écris ton nom pour demander l'accès au planning.</p><label for="nom">Ton prénom et ton nom</label><input id="nom" maxlength="60" autocomplete="name" required><button>Demander l'accès</button></form>
+<div id="wait" hidden><p>Demande envoyée. Donne ce numéro à ton responsable :</p><p id="num"></p><p>Le planning s'affichera ici dès qu'il aura accepté.</p></div>
+<div id="who"></div><p id="state" role="status">Chargement…</p><div id="days"></div>
+</main><script>
+'use strict';
+const API='https://tskflszbpmpatzgrakil.supabase.co', KEY='sb_publishable_bBCkWNP7FdcGZOPuKJnK4Q_8BH1oom1';
+const $=id=>document.getElementById(id), code=location.hash.slice(1), DAY=864e5;
+const D=s=>new Date(s+'T00:00:00Z'), S=d=>d.toISOString().slice(0,10), add=(s,n)=>S(new Date(+D(s)+n*DAY)), monday=s=>add(s,-((D(s).getUTCDay()+6)%7));
+const today=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Paris'}).format(new Date());
+const fmt=(s,o)=>D(s).toLocaleDateString('fr-FR',{...o,timeZone:'UTC'}), cap=t=>t[0].toUpperCase()+t.slice(1);
+let v=-1, data=null, shift=0, me='', seen=null, shownDay=today();
+let key='', asking=false;
+try{me=localStorage.getItem('qui')||'';key=localStorage.getItem('cle')||''}catch{}
+if(!key){key=[...crypto.getRandomValues(new Uint8Array(32))].map(b=>b.toString(16).padStart(2,'0')).join('');try{localStorage.setItem('cle',key)}catch{}}
+const rpc=async(f,b)=>{const r=await fetch(API+'/rest/v1/rpc/'+f,{method:'POST',headers:{'Content-Type':'application/json',apikey:KEY},body:JSON.stringify(b),signal:AbortSignal.timeout(10000)});if(!r.ok)throw 0;return r.json()};
+function clear(){data=null;v=-1;shift=0;$('days').replaceChildren();$('who').replaceChildren();$('title').textContent='Planning'}
+function el(t,c,x){const n=document.createElement(t);if(c)n.className=c;if(x!=null)n.textContent=x;return n}
+const id=i=>JSON.stringify(i);
+function when(i,d){return i.jour?'Toute la journée':i.debut===i.fin?`${i.h1} – ${i.h2}`:d===i.debut?`Dès ${i.h1}`:d===i.fin?`Jusqu'à ${i.h2}`:'Toute la journée'}
+function draw(){
+  if(!data)return; const m=add(monday(today()),shift*7), names=[...new Set(data.items.map(i=>i.qui))].sort((a,b)=>a.localeCompare(b,'fr')); if(!names.includes(me))me='';
+  $('title').textContent=`Semaine du ${fmt(m,{day:'numeric',month:'long'})}`; $('prev').disabled=shift===0; $('next').disabled=add(m,7)>add(data.de||m,28);
+  $('who').replaceChildren(...(names.length>1?['',...names]:[]).map(n=>{const b=el('button','',n||'Tous');b.setAttribute('aria-pressed',n===me);b.onclick=()=>{me=n;try{localStorage.setItem('qui',n)}catch{}draw()};return b}));
+  $('days').replaceChildren(...Array.from({length:7},(_,k)=>{
+    const d=add(m,k), s=el('section',d===today()?'now':''), key=i=>i.jour||i.debut<d?'':i.h1; s.append(el('h2','',cap(fmt(d,{weekday:'long',day:'numeric',month:'long'}))+(d===today()?" · aujourd'hui":'')));
+    const list=data.items.filter(i=>i.debut<=d&&i.fin>=d&&(!me||i.qui===me)).sort((a,b)=>key(a).localeCompare(key(b)));
+    if(!list.length)s.append(el('p','none','Rien de prévu'));
+    for(const i of list){const j=el('div','job'+(seen&&!seen.has(id(i))?' new':''));j.style.setProperty('--c',i.couleur);j.append(el('p','t',when(i,d)),el('p','n',i.titre),el('p','',i.qui));
+      if(i.lieu){const p=el('p'),a=el('a','',i.lieu);a.href='https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(i.lieu);a.target='_blank';a.rel='noopener noreferrer';p.append(a);j.append(p)} s.append(j)}
+    return s}));
+}
+let busy=false;
+async function poll(){
+  if(busy||document.hidden)return; busy=true;
+  try{
+    const x=await rpc('lire_planning',{p_code:code,p_jeton:key,p_v:v}), ok=x.etat==='ok';
+    $('ask').hidden=x.etat!=='inconnu'; $('wait').hidden=x.etat!=='attente'; $('prev').hidden=$('next').hidden=!ok;
+    if(!ok){clear();$('num').textContent=x.numero||'';$('state').textContent=x.etat==='banni'?"Tu n'as pas accès à ce planning.":''}
+    else{if(x.data){seen=data&&new Set(data.items.map(id));data=x.data;v=x.v;draw();seen=null} $('state').textContent='En direct : les changements arrivent tout seuls.'}
+  }catch{$('state').textContent=data?'Pas de connexion : ce planning n’est peut-être plus à jour.':'Pas de connexion, nouvel essai…'} busy=false;
+  if(shownDay!==today()){shownDay=today();draw()}
+}
+$('ask').onsubmit=async e=>{
+  e.preventDefault(); if(asking||!$('nom').value.trim())return; asking=true;
+  const u=navigator.userAgent, app=/iPhone/.test(u)?'iPhone':/iPad/.test(u)?'iPad':/Android/.test(u)?'Android':/Windows/.test(u)?'Ordinateur Windows':/Mac/.test(u)?'Mac':'Autre appareil';
+  try{const ok=await rpc('demander_acces',{p_code:code,p_jeton:key,p_nom:$('nom').value,p_appareil:app});if(ok)await poll();else $('state').textContent="Demande impossible : vérifie que le lien est complet, ou préviens ton responsable."}
+  catch{$('state').textContent='Pas de connexion, réessaie.'} asking=false;
+};
+$('prev').onclick=()=>{shift--;draw()}; $('next').onclick=()=>{shift++;draw()};
+onhashchange=()=>location.reload(); document.onvisibilitychange=poll; poll(); setInterval(poll,5000);
+</script></body></html>
